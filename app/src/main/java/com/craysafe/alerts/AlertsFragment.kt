@@ -1,16 +1,22 @@
 package com.craysafe.alerts
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.navigation.fragment.findNavController
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.craysafe.R
 import com.craysafe.databinding.FragmentAlertsBinding
 import com.craysafe.utils.SessionManager
-import com.craysafe.R
 
 class AlertsFragment : Fragment() {
 
@@ -20,6 +26,16 @@ class AlertsFragment : Fragment() {
     private lateinit var viewModel: AlertsViewModel
     private lateinit var sessionManager: SessionManager
     private lateinit var adapter: AlertAdapter
+
+    private var currentFilter: String = "all"
+
+    private val badgeRefreshReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (_binding != null) {
+                viewModel.loadAlerts(sessionManager, currentFilter)
+            }
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -32,8 +48,8 @@ class AlertsFragment : Fragment() {
 
     private fun setupFilters() {
         binding.chipGroupFilter.setOnCheckedStateChangeListener { _, checkedIds ->
-            val filter = if (checkedIds.firstOrNull() == R.id.chipUnread) "unread" else "all"
-            viewModel.loadAlerts(sessionManager, filter)
+            currentFilter = if (checkedIds.firstOrNull() == R.id.chipUnread) "unread" else "all"
+            viewModel.loadAlerts(sessionManager, currentFilter)
         }
     }
 
@@ -46,16 +62,24 @@ class AlertsFragment : Fragment() {
         setupRecyclerView()
         setupObservers()
         setupFilters()
+        setupSwipeRefresh()
 
         binding.errorStateLayout.btnRetry.setOnClickListener {
-            viewModel.loadAlerts(sessionManager)
+            viewModel.loadAlerts(sessionManager, currentFilter)
         }
 
         binding.btnMarkAllRead.setOnClickListener {
             viewModel.markAllAsRead(sessionManager)
         }
 
-        viewModel.loadAlerts(sessionManager)
+        viewModel.loadAlerts(sessionManager, currentFilter)
+    }
+
+    private fun setupSwipeRefresh() {
+        binding.swipeRefresh.setColorSchemeResources(R.color.primary)
+        binding.swipeRefresh.setOnRefreshListener {
+            viewModel.loadAlerts(sessionManager, currentFilter)
+        }
     }
 
     private fun setupRecyclerView() {
@@ -83,17 +107,15 @@ class AlertsFragment : Fragment() {
             layoutManager = LinearLayoutManager(requireContext())
             adapter = this@AlertsFragment.adapter
 
-            // Add the pagination scroll listener
-            addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-                override fun onScrolled(recyclerView: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
-                    if (dy <= 0) return // Scrolling up
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (dy <= 0) return
 
                     val layoutManager = recyclerView.layoutManager as LinearLayoutManager
                     val visibleItemCount = layoutManager.childCount
                     val totalItemCount = layoutManager.itemCount
                     val firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition()
 
-                    // Trigger load when 3 items from the bottom
                     if ((visibleItemCount + firstVisibleItemPosition) >= totalItemCount - 3) {
                         viewModel.loadNextPage(sessionManager)
                     }
@@ -103,14 +125,18 @@ class AlertsFragment : Fragment() {
     }
 
     private fun setupObservers() {
-        // 1. First load or Filter change (hides everything to show main skeleton)
+        // 1. First load or Filter change
         viewModel.isLoading.observe(viewLifecycleOwner) { isLoading ->
+            if (!isLoading) {
+                binding.swipeRefresh.isRefreshing = false
+            }
+
             val showSkeleton = isLoading && viewModel.alerts.value.isNullOrEmpty()
             if (showSkeleton) {
                 binding.shimmerView.visibility = View.VISIBLE
                 binding.shimmerView.startShimmer()
                 binding.errorStateLayout.root.visibility = View.GONE
-                binding.rvAlerts.visibility = View.GONE
+                binding.swipeRefresh.visibility = View.GONE
                 binding.emptyStateLayout.visibility = View.GONE
             } else {
                 binding.shimmerView.visibility = View.GONE
@@ -125,10 +151,11 @@ class AlertsFragment : Fragment() {
             if (alerts.isNotEmpty()) {
                 adapter.submitList(alerts)
                 binding.emptyStateLayout.visibility = View.GONE
+                binding.swipeRefresh.visibility = View.VISIBLE
                 binding.rvAlerts.visibility = View.VISIBLE
             } else {
-                // If empty, check if we are filtering
                 binding.emptyStateLayout.visibility = View.VISIBLE
+                binding.swipeRefresh.visibility = View.GONE
                 binding.rvAlerts.visibility = View.GONE
             }
         }
@@ -137,22 +164,40 @@ class AlertsFragment : Fragment() {
         viewModel.unreadCount.observe(viewLifecycleOwner) { count ->
             binding.tvUnreadCount.text = if (count == 0) "No unread alerts" else "$count unread"
             (activity as? com.craysafe.MainActivity)?.updateAlertsBadge(count)
-
             binding.btnMarkAllRead.visibility = if (count > 0) View.VISIBLE else View.GONE
         }
 
         // 4. Error state
         viewModel.error.observe(viewLifecycleOwner) { error ->
             if (error != null) {
+                binding.swipeRefresh.isRefreshing = false
                 binding.errorStateLayout.root.visibility = View.VISIBLE
                 binding.errorStateLayout.tvErrorMessage.text = "Failed to load alerts"
                 binding.errorStateLayout.tvErrorSubtext.text = error
 
-                binding.rvAlerts.visibility = View.GONE
+                binding.swipeRefresh.visibility = View.GONE
                 binding.emptyStateLayout.visibility = View.GONE
             } else {
                 binding.errorStateLayout.root.visibility = View.GONE
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ContextCompat.registerReceiver(
+            requireContext(),
+            badgeRefreshReceiver,
+            IntentFilter("com.craysafe.REFRESH_BADGE"),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try {
+            requireContext().unregisterReceiver(badgeRefreshReceiver)
+        } catch (_: IllegalArgumentException) {
         }
     }
 
