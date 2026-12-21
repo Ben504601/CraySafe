@@ -1,19 +1,19 @@
 package com.craysafe.reports
 
+import android.Manifest
 import android.animation.ValueAnimator
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.fragment.findNavController
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import com.craysafe.R
 import com.craysafe.api.models.ReportData
 import com.craysafe.databinding.FragmentReportsBinding
@@ -62,7 +62,13 @@ class ReportsFragment : Fragment() {
         setupCharts()
         setupFilters()
         setupListeners()
+        setupSwipeRefresh()
         observe()
+
+        binding.errorStateLayout.btnRetry.setOnClickListener {
+            binding.errorStateLayout.root.visibility = View.GONE
+            viewModel.loadReport(viewModel.getCurrentRange(), sessionManager, isSilent = false)
+        }
 
         viewModel.loadAvailableTanks(sessionManager)
 
@@ -75,6 +81,13 @@ class ReportsFragment : Fragment() {
                 "30d" -> binding.chipGroupRange.check(R.id.chip30d)
                 else -> binding.chipGroupRange.check(R.id.chip7d)
             }
+        }
+    }
+
+    private fun setupSwipeRefresh() {
+        binding.swipeRefresh.setColorSchemeResources(R.color.primary)
+        binding.swipeRefresh.setOnRefreshListener {
+            viewModel.loadReport(viewModel.getCurrentRange(), sessionManager, isSilent = true)
         }
     }
 
@@ -96,7 +109,6 @@ class ReportsFragment : Fragment() {
                 axisLeft.setDrawAxisLine(false)
                 axisLeft.setDrawGridLines(true)
                 axisLeft.gridColor = android.graphics.Color.parseColor("#E0E0E0")
-
                 legend.isEnabled = false
             }
         }
@@ -138,7 +150,11 @@ class ReportsFragment : Fragment() {
     private fun showTankSelectionDialog() {
         val tankList = viewModel.tanks.value
         if (tankList.isNullOrEmpty()) {
-            Toast.makeText(requireContext(), "Fetching your tanks, please try again in a moment...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                requireContext(),
+                "Fetching your tanks, please try again in a moment...",
+                Toast.LENGTH_SHORT
+            ).show()
             viewModel.loadAvailableTanks(sessionManager)
             return
         }
@@ -152,16 +168,9 @@ class ReportsFragment : Fragment() {
             .setSingleChoiceItems(tankNames, currentIndex) { dialog, which ->
                 val selectedTank = tankList[which]
 
-                // 1. Save selection to session
                 sessionManager.setSelectedTankId(selectedTank.TankID)
-
-                // 2. Update the header text
                 binding.tvTankName.text = selectedTank.Tankname ?: "Tank #${selectedTank.TankID}"
-
-                // 3. Reload the charts with the new tank
                 viewModel.loadReport(viewModel.getCurrentRange(), sessionManager, isSilent = false)
-
-                // 4. Close the dialog
                 dialog.dismiss()
             }
             .show()
@@ -177,37 +186,66 @@ class ReportsFragment : Fragment() {
 
     private fun observe() {
         viewModel.reportData.observe(viewLifecycleOwner) { data ->
+            binding.swipeRefresh.isRefreshing = false
             currentReport = data
-            if (data == null || data.readings.isEmpty()) {
-                if (data != null) {
-                    binding.tvTankName.text = data.tank.Tankname ?: "Tank #${data.tank.TankID}"
-                }
+
+            if (data == null) {
+                showEmpty()
+                return@observe
+            }
+
+            binding.errorStateLayout.root.visibility = View.GONE
+            binding.tvTankName.text = data.tank.Tankname ?: "Tank #${data.tank.TankID}"
+
+            if (data.readings.isEmpty()) {
                 showEmpty()
             } else {
-                binding.tvTankName.text = data.tank.Tankname ?: "Tank #${data.tank.TankID}"
                 showData(data)
             }
         }
+
         viewModel.isLoading.observe(viewLifecycleOwner) { loading ->
+            if (!loading) {
+                binding.swipeRefresh.isRefreshing = false
+            }
+
             val showSkeleton = loading && viewModel.reportData.value == null
             if (showSkeleton) {
                 binding.shimmerView.visibility = View.VISIBLE
                 binding.shimmerView.startShimmer()
-                binding.contentLayout.visibility = View.GONE
+                binding.swipeRefresh.visibility = View.GONE
+                binding.errorStateLayout.root.visibility = View.GONE
             } else {
                 binding.shimmerView.visibility = View.GONE
                 binding.shimmerView.stopShimmer()
+                if (viewModel.error.value == null) {
+                    binding.swipeRefresh.visibility = View.VISIBLE
+                }
             }
         }
+
         viewModel.error.observe(viewLifecycleOwner) { error ->
-            error?.let {
-                Toast.makeText(requireContext(), it, Toast.LENGTH_LONG).show()
+            binding.swipeRefresh.isRefreshing = false
+            if (error != null) {
+                // If we have no report loaded at all, show the full error state with Retry
+                if (viewModel.reportData.value == null) {
+                    binding.errorStateLayout.root.visibility = View.VISIBLE
+                    binding.errorStateLayout.tvErrorMessage.text = "Failed to load reports"
+                    binding.errorStateLayout.tvErrorSubtext.text = error
+                    binding.swipeRefresh.visibility = View.GONE
+                    binding.contentLayout.visibility = View.GONE
+                } else {
+                    // Silent polling / refresh failure: keep existing charts visible, just Toast
+                    Toast.makeText(requireContext(), error, Toast.LENGTH_SHORT).show()
+                }
                 viewModel.resetDownloadState()
+            } else {
+                binding.errorStateLayout.root.visibility = View.GONE
             }
         }
+
         viewModel.downloadProgress.observe(viewLifecycleOwner) { progress ->
             if (progress == null) {
-                // Hide the overlay and reset the bar
                 progressAnimator?.cancel()
                 binding.downloadOverlay.visibility = View.GONE
                 binding.btnDownloadPdf.isEnabled = true
@@ -246,14 +284,12 @@ class ReportsFragment : Fragment() {
         progressAnimator?.cancel()
         val current = binding.progressDownload.progress
 
-        // If we're already at or above the target, just set it directly
         if (current >= target) {
             binding.progressDownload.progress = target
             binding.tvProgressPercent.text = "$target%"
             return
         }
 
-        // Duration scales with the jump size — bigger jumps take longer
         val duration = (200 + (target - current) * 12L).coerceAtMost(600L)
 
         progressAnimator = ValueAnimator.ofInt(current, target).apply {
@@ -269,6 +305,7 @@ class ReportsFragment : Fragment() {
 
     private fun showData(data: ReportData) {
         binding.tvTankName.text = data.tank.Tankname ?: "Tank #${data.tank.TankID}"
+        binding.swipeRefresh.visibility = View.VISIBLE
         binding.contentLayout.visibility = View.VISIBLE
         binding.emptyStateLayout.visibility = View.GONE
 
@@ -276,7 +313,6 @@ class ReportsFragment : Fragment() {
         binding.chartPh.visibility = View.VISIBLE
         binding.chartTurbidity.visibility = View.VISIBLE
 
-        // Averages
         data.summary?.let { s ->
             binding.tvTempAvg.text = "${s.temperature.avg}°C"
             binding.tvPhAvg.text = "${s.ph.avg}"
@@ -289,17 +325,22 @@ class ReportsFragment : Fragment() {
     }
 
     private fun showEmpty() {
+        binding.swipeRefresh.visibility = View.VISIBLE
         binding.contentLayout.visibility = View.VISIBLE
         binding.chartTemperature.visibility = View.GONE
         binding.chartPh.visibility = View.GONE
         binding.chartTurbidity.visibility = View.GONE
         binding.emptyStateLayout.visibility = View.VISIBLE
-        binding.tvTempAvg.text = "-"
-        binding.tvPhAvg.text = "-"
-        binding.tvTurbAvg.text = "-"
+        binding.tvTempAvg.text = "—"
+        binding.tvPhAvg.text = "—"
+        binding.tvTurbAvg.text = "—"
     }
 
-    private fun renderMiniChart(chart: com.github.mikephil.charting.charts.LineChart, values: List<Double>, colorRes: Int) {
+    private fun renderMiniChart(
+        chart: com.github.mikephil.charting.charts.LineChart,
+        values: List<Double>,
+        colorRes: Int
+    ) {
         val entries = values.mapIndexed { i, v -> Entry(i.toFloat(), v.toFloat()) }
         val color = ContextCompat.getColor(requireContext(), colorRes)
 
@@ -323,8 +364,6 @@ class ReportsFragment : Fragment() {
             return
         }
 
-        // API 24-28 only: public Downloads needs runtime WRITE_EXTERNAL_STORAGE.
-        // API 29+ uses MediaStore, no permission is required.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
             ContextCompat.checkSelfPermission(
                 requireContext(),

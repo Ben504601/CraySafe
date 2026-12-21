@@ -36,6 +36,15 @@
                 android:layout_height="wrap_content"
                 android:text="Real-time water quality monitoring"
                 android:layout_marginTop="2dp" />
+
+            <TextView
+                android:id="@+id/tvLastSynced"
+                style="@style/Text.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="● Live · Syncing..."
+                android:textColor="@color/safe" />
         </LinearLayout>
 
         <!-- Right: logout icon -->
