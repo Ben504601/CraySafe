@@ -68,6 +68,20 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Mark as Read button -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMarkAsRead"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_lg"
+            android:layout_marginBottom="@dimen/space_md"
+            android:text="Mark as Read"
+            android:textAllCaps="false"
+            android:textColor="@color/white"
+            app:backgroundTint="@color/primary"
+            app:cornerRadius="@dimen/radius_md"
+            android:visibility="gone" />
+
         <!-- The Issue section -->
         <TextView
             style="@style/Text.Label"

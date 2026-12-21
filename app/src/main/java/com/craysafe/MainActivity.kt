@@ -1,5 +1,6 @@
 package com.craysafe
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -51,11 +52,41 @@ class MainActivity : AppCompatActivity() {
             android.content.IntentFilter("com.craysafe.REFRESH_BADGE"),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
+
+        if (savedInstanceState == null) {
+            handleNotificationIntent(intent)
+        }
     }
 
     override fun onStart() {
         super.onStart()
         refreshAlertsBadge()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val alertId = intent?.getIntExtra("alert_id", 0) ?: 0
+        val navigateTo = intent?.getStringExtra("navigate_to")
+
+        if (alertId > 0 && navigateTo == "alerts") {
+            // Consume extras first so rotation/recreation won't re-trigger navigation
+            intent.removeExtra("alert_id")
+            intent.removeExtra("navigate_to")
+
+            window.decorView.post {
+                val navController = findNavController(R.id.nav_host_fragment_activity_main)
+                val args = Bundle().apply {
+                    putInt("alert_id", alertId)
+                    putBoolean("from_notification", true)
+                }
+                navController.navigate(R.id.navigation_alertDetail, args)
+            }
+        }
     }
 
     fun refreshAlertsBadge() {
