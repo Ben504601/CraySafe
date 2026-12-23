@@ -182,7 +182,7 @@ class TankDetailFragment : Fragment() {
                 sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
                 val parsed = sdf.parse(data.LastUpdated)
                 val diffMin = (System.currentTimeMillis() - (parsed?.time ?: 0)) / 60_000
-                diffMin < 15 // Less than 15 mins ago
+                diffMin < 9 * 60
             } catch (e: Exception) { false }
         } else false
 

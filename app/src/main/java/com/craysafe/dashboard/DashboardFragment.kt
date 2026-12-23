@@ -26,15 +26,6 @@ class DashboardFragment : Fragment() {
     private lateinit var sessionManager: SessionManager
     private lateinit var adapter: TankDashboardAdapter
 
-    private var lastSyncedAt: Long = 0L
-    private val tickHandler = Handler(Looper.getMainLooper())
-    private val tickRunnable = object : Runnable {
-        override fun run() {
-            updateLastSyncedText()
-            tickHandler.postDelayed(this, 1000L)
-        }
-    }
-
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -118,6 +109,10 @@ class DashboardFragment : Fragment() {
             }
         }
 
+        viewModel.isServerConnected.observe(viewLifecycleOwner) { connected ->
+            updateConnectionIndicator(connected)
+        }
+
         viewModel.error.observe(viewLifecycleOwner) { error ->
             binding.swipeRefresh.isRefreshing = false
             if (error != null) {
@@ -127,7 +122,7 @@ class DashboardFragment : Fragment() {
 
                 binding.rvTanks.visibility = View.GONE
                 binding.emptyStateLayout.visibility = View.GONE
-                updateLastSyncedText(failed = true)
+                updateConnectionIndicator(connected = false)
             } else {
                 binding.errorStateLayout.root.visibility = View.GONE
             }
@@ -136,9 +131,6 @@ class DashboardFragment : Fragment() {
         viewModel.dashboardData.observe(viewLifecycleOwner) { data ->
             binding.swipeRefresh.isRefreshing = false
             binding.errorStateLayout.root.visibility = View.GONE
-
-            lastSyncedAt = System.currentTimeMillis()
-            updateLastSyncedText()
 
             if (data.isNotEmpty()) {
                 adapter.submitList(data)
@@ -151,37 +143,20 @@ class DashboardFragment : Fragment() {
         }
     }
 
-    private fun updateLastSyncedText(failed: Boolean = false) {
+    private fun updateConnectionIndicator(connected: Boolean) {
         if (_binding == null) return
 
-        if (failed) {
-            binding.tvLastSynced.text = "● Offline · Retrying..."
+        if (connected) {
+            binding.tvLastSynced.text = "● Server Connected"
+            binding.tvLastSynced.setTextColor(
+                ContextCompat.getColor(requireContext(), R.color.safe)
+            )
+        } else {
+            binding.tvLastSynced.text = "● Server Offline · Retrying..."
             binding.tvLastSynced.setTextColor(
                 ContextCompat.getColor(requireContext(), R.color.critical)
             )
-            return
         }
-
-        if (lastSyncedAt == 0L) {
-            binding.tvLastSynced.text = "● Live · Syncing..."
-            binding.tvLastSynced.setTextColor(
-                ContextCompat.getColor(requireContext(), R.color.text_tertiary)
-            )
-            return
-        }
-
-        val elapsedMs = System.currentTimeMillis() - lastSyncedAt
-        val elapsedSec = (elapsedMs / 1000).toInt()
-
-        val label = when {
-            elapsedSec <= 2 -> "Just now"
-            elapsedSec < 60 -> "${elapsedSec}s ago"
-            else -> "${elapsedSec / 60}m ago"
-        }
-
-        binding.tvLastSynced.text = "● Live · Last synced: $label"
-        val colorRes = if (elapsedSec <= 10) R.color.safe else R.color.text_tertiary
-        binding.tvLastSynced.setTextColor(ContextCompat.getColor(requireContext(), colorRes))
     }
 
     override fun onResume() {
@@ -191,14 +166,11 @@ class DashboardFragment : Fragment() {
         if (_binding != null && binding.shimmerView.visibility == View.VISIBLE) {
             binding.shimmerView.startShimmer()
         }
-
-        tickHandler.post(tickRunnable)
     }
 
     override fun onPause() {
         super.onPause()
         viewModel.stopPolling()
-        tickHandler.removeCallbacks(tickRunnable)
 
         if (_binding != null) {
             binding.shimmerView.stopShimmer()
@@ -206,7 +178,6 @@ class DashboardFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        tickHandler.removeCallbacks(tickRunnable)
         super.onDestroyView()
         _binding = null
     }

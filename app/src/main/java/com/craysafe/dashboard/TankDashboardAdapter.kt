@@ -10,6 +10,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.craysafe.R
 import com.craysafe.api.models.DashboardData
 import com.craysafe.databinding.ItemTankDashboardBinding
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 class TankDashboardAdapter(
     private val onTankClick: (Int) -> Unit
@@ -67,7 +70,59 @@ class TankDashboardAdapter(
                 val modeBgRes = if (data.Mode == "Breeding") R.color.warning_bg else R.color.info_bg
                 tvMode.setBackgroundColor(ContextCompat.getColor(root.context, modeBgRes))
 
+                // 👇 Sensor telemetry freshness
+                bindFreshness(data.LastUpdated)
+
                 root.setOnClickListener { onTankClick(data.TankID) }
+            }
+        }
+
+        private fun bindFreshness(lastUpdated: String?) {
+            if (lastUpdated.isNullOrBlank()) {
+                binding.tvLastReading.text = "Last reading: No sensor data yet"
+                binding.tvLastReading.setTextColor(
+                    ContextCompat.getColor(binding.root.context, R.color.text_tertiary)
+                )
+                return
+            }
+
+            val diffMin = parseAgeMinutes(lastUpdated)
+            if (diffMin == null) {
+                binding.tvLastReading.text = "Last reading: $lastUpdated"
+                binding.tvLastReading.setTextColor(
+                    ContextCompat.getColor(binding.root.context, R.color.text_tertiary)
+                )
+                return
+            }
+
+            val relative = when {
+                diffMin < 1 -> "just now"
+                diffMin < 60 -> "${diffMin}m ago"
+                diffMin < 24 * 60 -> "${diffMin / 60}h ago"
+                else -> "${diffMin / (24 * 60)}d ago"
+            }
+
+            // 8-hour telemetry schedule: <= 9h is fresh; 9–24h delayed; >24h stale
+            val colorRes = when {
+                diffMin <= 9 * 60 -> R.color.text_tertiary
+                diffMin <= 24 * 60 -> R.color.warning
+                else -> R.color.critical
+            }
+
+            binding.tvLastReading.text = "Last reading: $relative"
+            binding.tvLastReading.setTextColor(
+                ContextCompat.getColor(binding.root.context, colorRes)
+            )
+        }
+
+        private fun parseAgeMinutes(raw: String): Long? {
+            return try {
+                val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                sdf.timeZone = TimeZone.getTimeZone("UTC")
+                val parsed = sdf.parse(raw) ?: return null
+                (System.currentTimeMillis() - parsed.time) / 60_000
+            } catch (_: Exception) {
+                null
             }
         }
 

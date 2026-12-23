@@ -19,5 +19,6 @@ data class DashboardData(
     val Tankname: String? = null,
     val TemperatureStatus: String? = null,
     val PhStatus: String? = null,
-    val TurbidityStatus: String? = null
+    val TurbidityStatus: String? = null,
+    val LastUpdated: String? = null
 )

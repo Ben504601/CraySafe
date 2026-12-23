@@ -76,6 +76,7 @@
 
         <!-- Sensor readings row -->
         <LinearLayout
+            android:id="@+id/readingsRow"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
@@ -157,5 +158,18 @@
                     android:layout_marginTop="2dp" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- Sensor telemetry -->
+        <TextView
+            android:id="@+id/tvLastReading"
+            style="@style/Text.Caption"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:text="Last Reading: —"
+            android:textColor="@color/text_tertiary"
+            app:layout_constraintTop_toBottomOf="@id/readingsRow"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
     </androidx.constraintlayout.widget.ConstraintLayout>
 </com.google.android.material.card.MaterialCardView>

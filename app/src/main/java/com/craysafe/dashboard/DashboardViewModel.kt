@@ -23,6 +23,9 @@ class DashboardViewModel : ViewModel() {
     private val _error = MutableLiveData<String?>()
     val error: LiveData<String?> = _error
 
+    private val _isServerConnected = MutableLiveData<Boolean>()
+    val isServerConnected: LiveData<Boolean> = _isServerConnected
+
     private var pollingJob: Job? = null
     private var isFetching = false
 
@@ -40,6 +43,8 @@ class DashboardViewModel : ViewModel() {
                 val token = sessionManager.getToken() ?: return@launch
                 val response = ApiClient.apiService.getDashboard("Bearer $token")
 
+                _isServerConnected.value = true
+
                 if (!isSilent) _isLoading.value = false
 
                 if (response.success) {
@@ -48,6 +53,8 @@ class DashboardViewModel : ViewModel() {
                     if (!isSilent) _error.value = response.message ?: "Failed to load"
                 }
             } catch (e: Exception) {
+                _isServerConnected.value = false
+
                 if (!isSilent) {
                     _isLoading.value = false
                     _error.value = "Network error: ${e.message}"
@@ -66,7 +73,7 @@ class DashboardViewModel : ViewModel() {
             while (isActive) {
                 loadDashboard(sessionManager, isSilent = true)
 
-                if (_error.value != null) {
+                if (_isServerConnected.value == false) {
                     delayTime = (delayTime * 2).coerceAtMost(60000L)
                 } else {
                     delayTime = 5000L
