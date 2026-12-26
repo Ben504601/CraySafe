@@ -176,15 +176,16 @@ class TankDetailFragment : Fragment() {
         dialogBinding.tvSystemTankId.text = data.TankID.toString()
 
         // Check if the hardware is online (if the last update was within the last 15 minutes)
-        val isOnline = if (data.LastUpdated != null) {
+        val ageMin = if (data.LastUpdated != null) {
             try {
                 val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
                 sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
                 val parsed = sdf.parse(data.LastUpdated)
-                val diffMin = (System.currentTimeMillis() - (parsed?.time ?: 0)) / 60_000
-                diffMin < 9 * 60
-            } catch (e: Exception) { false }
-        } else false
+                parsed?.let { ((System.currentTimeMillis() - it.time) / 60_000).coerceAtLeast(0L) }
+            } catch (_: Exception) { null }
+        } else null
+
+        val isOnline = ageMin != null && ageMin < 15
 
         if (isOnline) {
             dialogBinding.tvHardwareStatus.text = "🟢 Online (Receiving Data)"
